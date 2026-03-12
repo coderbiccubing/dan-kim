@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Công cụ Thu âm Đàn Kìm AI</title>
+    <style>
+        body { font-family: sans-serif; text-align: center; padding: 20px; background-color: #f4f4f9; }
+        .container { background: white; padding: 30px; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); max-width: 400px; margin: auto; }
+        input { padding: 10px; width: 80%; margin-bottom: 20px; border: 1px solid #ccc; border-radius: 5px; font-size: 16px; }
+        button { padding: 15px 30px; font-size: 18px; border: none; border-radius: 50px; cursor: pointer; background-color: #007bff; color: white; transition: 0.3s; }
+        button:disabled { background-color: #ccc; }
+        .recording { background-color: #dc3545; animation: pulse 1s infinite; }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
+        #log { margin-top: 20px; font-size: 14px; color: #555; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Thu âm Dataset</h2>
+    <input type="text" id="labelName" placeholder="Nhập tên nốt (VD: xang, ho, vuot_xang)" />
+    <br>
+    <button id="recordBtn">Bắt đầu Thu (2 giây)</button>
+    <div id="log">Chưa có file nào được thu.</div>
+</div>
+
+<script>
+    let mediaRecorder;
+    let audioChunks = [];
+    let fileCounter = 1;
+
+    const recordBtn = document.getElementById('recordBtn');
+    const labelInput = document.getElementById('labelName');
+    const logDiv = document.getElementById('log');
+
+    // Yêu cầu quyền truy cập Micro
+    navigator.mediaDevices.getUserMedia({ audio: true })
+        .then(stream => {
+            mediaRecorder = new MediaRecorder(stream);
+
+            mediaRecorder.ondataavailable = event => {
+                audioChunks.push(event.data);
+            };
+
+            mediaRecorder.onstop = () => {
+                // Tạo file âm thanh từ dữ liệu thu được
+                const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                audioChunks = []; // Xóa bộ đệm cho lần thu sau
+                
+                // Lấy tên nhãn để đặt tên file
+                const label = labelInput.value.trim() || 'chuadat_ten';
+                const fileName = `${label}_${fileCounter}.webm`;
+                fileCounter++;
+
+                // Tự động tải xuống
+                const audioUrl = URL.createObjectURL(audioBlob);
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = audioUrl;
+                a.download = fileName;
+                document.body.appendChild(a);
+                a.click();
+                URL.revokeObjectURL(audioUrl);
+
+                logDiv.innerText = `Đã lưu: ${fileName}`;
+                recordBtn.innerText = "Bắt đầu Thu (2 giây)";
+                recordBtn.classList.remove('recording');
+                recordBtn.disabled = false;
+            };
+        })
+        .catch(err => {
+            alert("Lỗi: Không thể truy cập Micro. Hãy kiểm tra lại quyền nhé!");
+            console.error(err);
+        });
+
+    // Bắt sự kiện bấm nút thu âm
+    recordBtn.addEventListener('click', () => {
+        if (!labelInput.value) {
+            alert("Hãy nhập tên nốt/kỹ thuật trước khi thu!");
+            return;
+        }
+        
+        audioChunks = [];
+        mediaRecorder.start();
+        
+        recordBtn.innerText = "Đang thu âm...";
+        recordBtn.classList.add('recording');
+        recordBtn.disabled = true;
+
+        // Tự động ngắt sau 2 giây (2000 milliseconds)
+        setTimeout(() => {
+            mediaRecorder.stop();
+        }, 2000);
+    });
+</script>
+
+</body>
+</html>
