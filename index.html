@@ -3,96 +3,172 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Công cụ Thu âm Đàn Kìm AI</title>
+    <title>Thu Âm Dataset Đàn Kìm</title>
     <style>
-        body { font-family: sans-serif; text-align: center; padding: 20px; background-color: #f4f4f9; }
-        .container { background: white; padding: 30px; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); max-width: 400px; margin: auto; }
-        input { padding: 10px; width: 80%; margin-bottom: 20px; border: 1px solid #ccc; border-radius: 5px; font-size: 16px; }
-        button { padding: 15px 30px; font-size: 18px; border: none; border-radius: 50px; cursor: pointer; background-color: #007bff; color: white; transition: 0.3s; }
-        button:disabled { background-color: #ccc; }
-        .recording { background-color: #dc3545; animation: pulse 1s infinite; }
-        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
-        #log { margin-top: 20px; font-size: 14px; color: #555; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; text-align: center; background-color: #f0f2f5; margin: 0; padding: 20px; }
+        .card { background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 400px; margin: auto; }
+        select { padding: 12px; width: 100%; margin-bottom: 20px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; }
+        button { padding: 15px; font-size: 16px; font-weight: bold; border: none; border-radius: 8px; cursor: pointer; width: 100%; transition: 0.2s; color: white; margin-bottom: 10px; }
+        
+        /* Màu sắc các nút */
+        .btn-primary { background-color: #0d6efd; }
+        .btn-success { background-color: #198754; }
+        .btn-danger { background-color: #dc3545; }
+        .btn-secondary { background-color: #6c757d; color: white; }
+        
+        button:disabled { opacity: 0.6; cursor: not-allowed; }
+        
+        /* Khu vực xác nhận (Mặc định ẩn) */
+        #confirmArea { display: none; background-color: #fff3cd; border: 1px solid #ffe69c; padding: 15px; border-radius: 8px; margin-bottom: 20px; }
+        #confirmText { font-weight: bold; color: #664d03; margin-bottom: 15px; font-size: 18px;}
+        
+        #log { margin-top: 20px; font-size: 14px; font-weight: bold; color: #333; min-height: 20px; }
+        .recording-animation { animation: pulse 1s infinite; background-color: #dc3545 !important; }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.02); } 100% { transform: scale(1); } }
     </style>
 </head>
 <body>
 
-<div class="container">
-    <h2>Thu âm Dataset</h2>
-    <input type="text" id="labelName" placeholder="Nhập tên nốt (VD: xang, ho, vuot_xang)" />
-    <br>
-    <button id="recordBtn">Bắt đầu Thu (2 giây)</button>
-    <div id="log">Chưa có file nào được thu.</div>
+<div class="card">
+    <h2>Trạm Thu Âm AI</h2>
+    
+    <select id="labelSelect">
+        <option value="ho">Nốt: Hò</option>
+        <option value="xu">Nốt: Xự</option>
+        <option value="xang">Nốt: Xang</option>
+        <option value="xe">Nốt: Xê</option>
+        <option value="cong">Nốt: Cống</option>
+        <option value="im_lang">Tạp âm / Im lặng</option>
+    </select>
+    
+    <button id="prepareBtn" class="btn-primary">CHUẨN BỊ THU</button>
+    
+    <div id="confirmArea">
+        <div id="confirmText">Bạn sắp thu nốt: XANG?</div>
+        <button id="recordBtn" class="btn-success">XÁC NHẬN & THU NGAY (1.5s)</button>
+        <button id="cancelBtn" class="btn-secondary">HỦY BỎ</button>
+    </div>
+
+    <div id="log">Sẵn sàng.</div>
 </div>
 
 <script>
+    // ==========================================
+    // CẤU HÌNH HỆ THỐNG
+    // ĐIỀN ĐỊA CHỈ IP CỦA LAPTOP EM VÀO ĐÂY:
+    const IP_MAY_CHU = "172.16.0.2"; 
+    // ==========================================
+    
+    const SERVER_URL = `http://${IP_MAY_CHU}:5000/upload`;
+    const THOI_GIAN_THU = 1500; // 1.5 giây
+
     let mediaRecorder;
     let audioChunks = [];
-    let fileCounter = 1;
 
+    // Lấy các thành phần giao diện
+    const labelSelect = document.getElementById('labelSelect');
+    const prepareBtn = document.getElementById('prepareBtn');
+    const confirmArea = document.getElementById('confirmArea');
+    const confirmText = document.getElementById('confirmText');
     const recordBtn = document.getElementById('recordBtn');
-    const labelInput = document.getElementById('labelName');
+    const cancelBtn = document.getElementById('cancelBtn');
     const logDiv = document.getElementById('log');
 
-    // Yêu cầu quyền truy cập Micro
-    navigator.mediaDevices.getUserMedia({ audio: true })
-        .then(stream => {
-            mediaRecorder = new MediaRecorder(stream);
-
-            mediaRecorder.ondataavailable = event => {
-                audioChunks.push(event.data);
-            };
-
-            mediaRecorder.onstop = () => {
-                // Tạo file âm thanh từ dữ liệu thu được
-                const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
-                audioChunks = []; // Xóa bộ đệm cho lần thu sau
-                
-                // Lấy tên nhãn để đặt tên file
-                const label = labelInput.value.trim() || 'chuadat_ten';
-                const fileName = `${label}_${fileCounter}.webm`;
-                fileCounter++;
-
-                // Tự động tải xuống
-                const audioUrl = URL.createObjectURL(audioBlob);
-                const a = document.createElement('a');
-                a.style.display = 'none';
-                a.href = audioUrl;
-                a.download = fileName;
-                document.body.appendChild(a);
-                a.click();
-                URL.revokeObjectURL(audioUrl);
-
-                logDiv.innerText = `Đã lưu: ${fileName}`;
-                recordBtn.innerText = "Bắt đầu Thu (2 giây)";
-                recordBtn.classList.remove('recording');
-                recordBtn.disabled = false;
-            };
-        })
-        .catch(err => {
-            alert("Lỗi: Không thể truy cập Micro. Hãy kiểm tra lại quyền nhé!");
-            console.error(err);
-        });
-
-    // Bắt sự kiện bấm nút thu âm
-    recordBtn.addEventListener('click', () => {
-        if (!labelInput.value) {
-            alert("Hãy nhập tên nốt/kỹ thuật trước khi thu!");
-            return;
-        }
+    // Xin quyền Micro ngay khi vào trang
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+        mediaRecorder = new MediaRecorder(stream);
         
+        // Hứng dữ liệu âm thanh
+        mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+        
+        // Khi dừng thu âm
+        mediaRecorder.onstop = () => {
+            logDiv.innerText = "Đang đóng gói và gửi về Laptop...";
+            logDiv.style.color = "blue";
+            
+            const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+            audioChunks = []; // Xóa bộ nhớ đệm
+            const label = labelSelect.value;
+            
+            // Đóng gói dữ liệu gửi đi
+            const formData = new FormData();
+            formData.append('audio', audioBlob, 'audio.webm');
+            formData.append('label', label);
+            
+            // Bắn dữ liệu về Máy chủ (Laptop)
+            fetch(SERVER_URL, {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                logDiv.innerText = `✅ Đã lưu thành công nốt [${label.toUpperCase()}] vào máy chủ!`;
+                logDiv.style.color = "green";
+                resetUI();
+            })
+            .catch(err => {
+                logDiv.innerText = `❌ LỖI GỬI FILE: Hãy chắc chắn Laptop đang chạy file server.py và chung mạng Wi-Fi.`;
+                logDiv.style.color = "red";
+                console.error(err);
+                resetUI();
+            });
+        };
+    }).catch(err => {
+        alert("Lỗi: Không có quyền truy cập Micro!");
+    });
+
+    // --- LOGIC GIAO DIỆN ---
+
+    // 1. Bấm nút Chuẩn bị
+    prepareBtn.onclick = () => {
+        const textNot = labelSelect.options[labelSelect.selectedIndex].text;
+        confirmText.innerText = `Đang chuẩn bị thu: ${textNot}`;
+        
+        prepareBtn.style.display = 'none';
+        labelSelect.disabled = true;
+        confirmArea.style.display = 'block';
+        logDiv.innerText = "Đợi xác nhận...";
+        logDiv.style.color = "#664d03";
+    };
+
+    // 2. Bấm nút Hủy
+    cancelBtn.onclick = () => {
+        resetUI();
+        logDiv.innerText = "Đã hủy. Hãy chọn nốt khác.";
+        logDiv.style.color = "black";
+    };
+
+    // 3. Bấm nút Xác nhận & Thu ngay
+    recordBtn.onclick = () => {
+        // Khóa các nút để tránh bấm 2 lần
+        recordBtn.disabled = true;
+        cancelBtn.disabled = true;
+        recordBtn.innerText = "🔴 ĐANG THU ÂM...";
+        recordBtn.classList.add('recording-animation');
+        
+        // Bật ghi âm
         audioChunks = [];
         mediaRecorder.start();
         
-        recordBtn.innerText = "Đang thu âm...";
-        recordBtn.classList.add('recording');
-        recordBtn.disabled = true;
-
-        // Tự động ngắt sau 2 giây (2000 milliseconds)
+        // Tự động ngắt sau 1.5 giây
         setTimeout(() => {
-            mediaRecorder.stop();
-        }, 2000);
-    });
+            if (mediaRecorder.state === "recording") {
+                mediaRecorder.stop();
+            }
+        }, THOI_GIAN_THU);
+    };
+
+    // Hàm khôi phục giao diện về trạng thái ban đầu
+    function resetUI() {
+        prepareBtn.style.display = 'block';
+        labelSelect.disabled = false;
+        confirmArea.style.display = 'none';
+        
+        recordBtn.disabled = false;
+        cancelBtn.disabled = false;
+        recordBtn.innerText = "XÁC NHẬN & THU NGAY (1.5s)";
+        recordBtn.classList.remove('recording-animation');
+    }
 </script>
 
 </body>
